@@ -44,6 +44,10 @@ import {
 } from "./config";
 import { VideoMessage } from "./components/VideoMessage";
 import { AudioMessage } from "./components/AudioMessage";
+import {
+  preloadVideoImmediate,
+  queueNextVideoPreload,
+} from "./utils/videoCache";
 
 type StepId = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "9b";
 
@@ -428,6 +432,35 @@ export default function App() {
     deliverNext(false);
   };
 
+  // Pré-carrega em RAM os vídeos MP4 das etapas seguintes (vídeos em Cloudflare Stream HLS já usam streaming adaptativo)
+  useEffect(() => {
+    if (currentStepId === "1") {
+      if (!VIDEO_INICIAL.hlsUrl) {
+        preloadVideoImmediate(VIDEO_INICIAL.mp4Url).then(() =>
+          queueNextVideoPreload(VIDEO_1.mp4Url)
+        );
+      }
+    } else if (currentStepId === "2" || currentStepId === "3") {
+      if (VIDEO_1.hlsUrl) {
+        queueNextVideoPreload(VIDEO_2.mp4Url);
+      } else {
+        preloadVideoImmediate(VIDEO_1.mp4Url).then(() =>
+          queueNextVideoPreload(VIDEO_2.mp4Url)
+        );
+      }
+    } else if (currentStepId === "5") {
+      if (VIDEO_2.hlsUrl) {
+        queueNextVideoPreload(VIDEO_3.mp4Url);
+      } else {
+        preloadVideoImmediate(VIDEO_2.mp4Url).then(() =>
+          queueNextVideoPreload(VIDEO_3.mp4Url)
+        );
+      }
+    } else if (currentStepId === "6" && !VIDEO_3.hlsUrl) {
+      void preloadVideoImmediate(VIDEO_3.mp4Url);
+    }
+  }, [currentStepId]);
+
   // Start Step 1 on mount
   useEffect(() => {
     runStepSequence("1");
@@ -739,6 +772,7 @@ export default function App() {
                 <div key={bubble.id} className="flex justify-start">
                   <VideoMessage
                     mp4Url={item.video.mp4Url}
+                    hlsUrl={item.video.hlsUrl}
                     mp3Url={item.video.mp3Url}
                     posterUrl={item.video.posterUrl}
                     previewUrl={item.video.previewUrl}

@@ -1,9 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Play, Pause, VolumeX, Loader2 } from "lucide-react";
+import Hls from "hls.js";
 import { demuxMp4Video, DemuxedTrack } from "../utils/mp4Demuxer";
+import {
+  getCachedVideoUrl,
+  onVideoCached,
+  preloadVideoImmediate,
+} from "../utils/videoCache";
 
 interface VideoMessageProps {
   mp4Url: string;
+  hlsUrl?: string;
   mp3Url: string;
   posterUrl: string;
   previewUrl?: string;
@@ -26,6 +33,7 @@ function hasWebCodecsSupport(): boolean {
 
 export const VideoMessage: React.FC<VideoMessageProps> = ({
   mp4Url,
+  hlsUrl,
   posterUrl,
   previewUrl,
   label,
@@ -36,6 +44,7 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewDecoderRef = useRef<VideoDecoder | null>(null);
   const previewFramesRef = useRef<VideoFrame[]>([]);
@@ -45,12 +54,141 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
   const hasTriggeredHalfwayRef = useRef(false);
   const hasCompletedRef = useRef(false);
   const isVisibleRef = useRef(true);
+  const speedRef = useRef<1 | 1.5 | 2>(1);
+  const hasStartedRef = useRef(false);
+  const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    hlsUrl ? null : getCachedVideoUrl(mp4Url)
+  );
   const [hasStarted, setHasStarted] = useState(false);
   const [hasPreviewFrame, setHasPreviewFrame] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
+
+  // Anexa stream HLS adaptativo (Cloudflare Stream) com pré-buffer generoso para 1x, 1.5x e 2x
+  useEffect(() => {
+    if (!hlsUrl) return;
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    const isIOS =
+      typeof navigator !== "undefined" &&
+      /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const hasNativeHls = Boolean(
+      vid.canPlayType("application/vnd.apple.mpegurl")
+    );
+
+    // No iOS, o HLS nativo da Apple usa decodificação de hardware direta com máxima fluidez
+    if (isIOS && hasNativeHls) {
+      setResolvedSrc(hlsUrl);
+      return;
+    }
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        startLevel: -1,
+        capLevelToPlayerSize: true,
+        maxBufferLength: 45,
+        maxMaxBufferLength: 90,
+        backBufferLength: 30,
+        autoStartLoad: true,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(vid);
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls.startLoad();
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          // Fallback para MP4 local se HLS falhar fatalmente
+          hls.destroy();
+          hlsRef.current = null;
+          setResolvedSrc(mp4Url);
+        }
+      });
+
+      return () => {
+        hls.destroy();
+        hlsRef.current = null;
+      };
+    }
+
+    if (hasNativeHls) {
+      setResolvedSrc(hlsUrl);
+    } else {
+      setResolvedSrc(mp4Url);
+    }
+  }, [hlsUrl, mp4Url]);
+
+  // Para vídeos MP4 (sem HLS), pré-carrega em Blob na RAM para tocar sem travar em 1x, 1.5x e 2x
+  useEffect(() => {
+    if (hlsUrl) return;
+
+    const cached = getCachedVideoUrl(mp4Url);
+    if (cached) {
+      if (!hasStartedRef.current) {
+        setResolvedSrc(cached);
+      }
+      return;
+    }
+
+    const unsub = onVideoCached(mp4Url, (blobUrl) => {
+      if (!hasStartedRef.current) {
+        setResolvedSrc(blobUrl);
+      }
+    });
+    void preloadVideoImmediate(mp4Url);
+    return unsub;
+  }, [mp4Url, hlsUrl]);
+
+  const applyPlaybackRate = (vid: HTMLVideoElement, rate: 1 | 1.5 | 2) => {
+    const pitchVid = vid as HTMLVideoElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+    };
+    if (pitchVid.preservesPitch === false) pitchVid.preservesPitch = true;
+    if (pitchVid.webkitPreservesPitch === false) pitchVid.webkitPreservesPitch = true;
+    if (pitchVid.mozPreservesPitch === false) pitchVid.mozPreservesPitch = true;
+    if (vid.defaultPlaybackRate !== rate) vid.defaultPlaybackRate = rate;
+    if (vid.playbackRate !== rate) vid.playbackRate = rate;
+  };
+
+  const clearBuffering = () => {
+    if (bufferingTimerRef.current) {
+      clearTimeout(bufferingTimerRef.current);
+      bufferingTimerRef.current = null;
+    }
+    setIsBuffering(false);
+  };
+
+  const scheduleShowBuffering = (delayMs = 350) => {
+    if (bufferingTimerRef.current) return;
+    bufferingTimerRef.current = setTimeout(() => {
+      bufferingTimerRef.current = null;
+      const vid = videoRef.current;
+      if (vid && !vid.paused && !vid.ended && vid.readyState < 3) {
+        setIsBuffering(true);
+      }
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (bufferingTimerRef.current) {
+        clearTimeout(bufferingTimerRef.current);
+        bufferingTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const markVideoCompleted = () => {
     if (hasCompletedRef.current) return;
@@ -276,14 +414,30 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
 
     // Interrompe imediatamente o preview e libera toda memória/rede para o vídeo real
     stopPreviewLoop();
+    hasStartedRef.current = true;
+    const vid = videoRef.current;
+    if (vid && !hlsRef.current) {
+      const targetSrc = hlsUrl
+        ? resolvedSrc ?? hlsUrl
+        : getCachedVideoUrl(mp4Url) ?? mp4Url;
+      if (vid.getAttribute("src") !== targetSrc) {
+        vid.src = targetSrc;
+        setResolvedSrc(targetSrc);
+      }
+    }
+
+    const needsBuffer = !vid || vid.readyState < 3;
     setHasStarted(true);
-    setIsBuffering(true);
+    if (needsBuffer) {
+      scheduleShowBuffering(250);
+    } else {
+      clearBuffering();
+    }
     onUnmuteClick?.();
 
-    const vid = videoRef.current;
     if (vid) {
       vid.muted = false;
-      vid.playbackRate = speed;
+      applyPlaybackRate(vid, speedRef.current);
       if (vid.currentTime > 0.1) {
         try {
           vid.currentTime = 0;
@@ -294,11 +448,15 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
       vid
         .play()
         .then(() => {
+          applyPlaybackRate(vid, speedRef.current);
           setIsPlaying(true);
+          if (vid.readyState >= 3) {
+            clearBuffering();
+          }
         })
         .catch(() => {
           setIsPlaying(false);
-          setIsBuffering(false);
+          clearBuffering();
         });
     }
   };
@@ -318,34 +476,41 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
         vid.currentTime = 0;
       }
       vid.muted = false;
-      vid.playbackRate = speed;
+      applyPlaybackRate(vid, speedRef.current);
       if (vid.readyState < 3) {
-        setIsBuffering(true);
+        scheduleShowBuffering(250);
       }
       vid
         .play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          applyPlaybackRate(vid, speedRef.current);
+          setIsPlaying(true);
+        })
         .catch(() => {
           setIsPlaying(false);
-          setIsBuffering(false);
+          clearBuffering();
         });
     } else {
       vid.pause();
       setIsPlaying(false);
-      setIsBuffering(false);
+      clearBuffering();
     }
   };
 
   const handleSpeedChange = (newSpeed: 1 | 1.5 | 2) => {
+    speedRef.current = newSpeed;
     setSpeed(newSpeed);
     if (videoRef.current) {
-      videoRef.current.playbackRate = newSpeed;
+      applyPlaybackRate(videoRef.current, newSpeed);
     }
   };
 
   const handleTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     if (!hasStarted) return;
     const vid = e.currentTarget;
+    if (!vid.paused && vid.readyState >= 3) {
+      clearBuffering();
+    }
     if (!vid.duration || !isFinite(vid.duration)) return;
 
     if (
@@ -356,7 +521,8 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
       onVideoHalfway?.();
     }
 
-    if (vid.duration > 2 && vid.currentTime >= vid.duration - 0.35) {
+    const endMargin = Math.max(0.35, speedRef.current * 0.3);
+    if (vid.duration > 2 && vid.currentTime >= vid.duration - endMargin) {
       markVideoCompleted();
     }
   };
@@ -364,7 +530,7 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
   const handleEnded = () => {
     if (!hasStarted) return;
     setIsPlaying(false);
-    setIsBuffering(false);
+    clearBuffering();
     markVideoCompleted();
   };
 
@@ -377,46 +543,55 @@ export const VideoMessage: React.FC<VideoMessageProps> = ({
         className="relative w-full aspect-[9/16] rounded-xl overflow-hidden bg-[#0a2e23] select-none"
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Player nativo com qualidade 100% original — NUNCA faz autoplay; só inicia quando a pessoa clica */}
+        {/* Player nativo (Cloudflare Stream HLS ou Blob em RAM) — NUNCA faz autoplay; só inicia no clique */}
         <video
           ref={videoRef}
-          src={mp4Url}
+          src={hlsRef.current ? undefined : (resolvedSrc ?? undefined)}
           poster={posterUrl}
-          preload="metadata"
+          preload={hlsUrl || resolvedSrc ? "auto" : "none"}
+          playsInline
+          disablePictureInPicture
           controls={false}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleEnded}
           onWaiting={() => {
-            if (hasStarted) setIsBuffering(true);
+            if (hasStarted) scheduleShowBuffering(350);
           }}
-          onPlaying={() => {
+          onPlaying={(e) => {
             if (hasStarted) {
+              applyPlaybackRate(e.currentTarget, speedRef.current);
               setIsPlaying(true);
-              setIsBuffering(false);
+              clearBuffering();
             }
           }}
           onCanPlay={() => {
-            if (hasStarted) setIsBuffering(false);
+            if (hasStarted) clearBuffering();
           }}
-          onPlay={() => {
-            if (hasStarted) setIsPlaying(true);
+          onCanPlayThrough={() => {
+            if (hasStarted) clearBuffering();
+          }}
+          onPlay={(e) => {
+            if (hasStarted) {
+              applyPlaybackRate(e.currentTarget, speedRef.current);
+              setIsPlaying(true);
+            }
           }}
           onPause={(e) => {
             if (!hasStarted) return;
             setIsPlaying(false);
-            setIsBuffering(false);
+            clearBuffering();
             const vid = e.currentTarget;
             if (
               vid.duration > 2 &&
               isFinite(vid.duration) &&
-              vid.currentTime >= vid.duration - 0.45
+              vid.currentTime >= vid.duration - 0.55
             ) {
               markVideoCompleted();
             }
           }}
           onError={() => {
             setIsPlaying(false);
-            setIsBuffering(false);
+            clearBuffering();
           }}
           onClick={hasStarted ? togglePlayPause : undefined}
           className={`w-full h-full object-cover cursor-pointer block ${

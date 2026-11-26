@@ -16,35 +16,37 @@ export const LINK_FORNECEDOR = "https://www.tikedit.site/";
 
 export interface VideoAsset {
   mp4Url: string;
+  hlsUrl?: string;
   mp3Url: string;
   posterUrl: string;
   previewUrl?: string;
 }
 
-// Vídeos verticais (9:16) originais direto na qualidade original (com preview mudo leve inline antes do clique)
+// Vídeo inicial via Cloudflare Stream (HLS adaptativo global) + demais vídeos em MP4 otimizado
 export const VIDEO_INICIAL: VideoAsset = {
-  mp4Url: "https://pub-d3eaae3adf1d4a6e91f4f79e9b144fa3.r2.dev/44C3D335-A6F5-415F-9C36-9AFA829B57BC.mov",
+  mp4Url: "/assets/videos/video_inicial.mp4?v=3",
+  hlsUrl: "https://videodelivery.net/04f8bedfabe66613a74626b63d40b227/manifest/video.m3u8",
   mp3Url: "",
   posterUrl: "/assets/videos/video_inicial.jpg?v=3",
   previewUrl: "/assets/videos/preview_inicial.mp4?v=4",
 };
 
 export const VIDEO_1: VideoAsset = {
-  mp4Url: "https://pub-d3eaae3adf1d4a6e91f4f79e9b144fa3.r2.dev/video-1578_singular_display.mov",
+  mp4Url: "/assets/videos/video_1.mp4?v=3",
   mp3Url: "",
   posterUrl: "/assets/videos/video_1.jpg?v=3",
   previewUrl: "/assets/videos/preview_1.mp4?v=4",
 };
 
 export const VIDEO_2: VideoAsset = {
-  mp4Url: "https://pub-d3eaae3adf1d4a6e91f4f79e9b144fa3.r2.dev/copy_32AA324D-935F-4269-B084-FCDFF8A4FA67.MOV",
+  mp4Url: "/assets/videos/video_2.mp4?v=3",
   mp3Url: "",
   posterUrl: "/assets/videos/video_2.jpg?v=3",
   previewUrl: "/assets/videos/preview_2.mp4?v=4",
 };
 
 export const VIDEO_3: VideoAsset = {
-  mp4Url: "https://pub-d3eaae3adf1d4a6e91f4f79e9b144fa3.r2.dev/copy_CCC28B0B-B9CB-4CF5-B6E0-E9D38E916D81.MOV",
+  mp4Url: "/assets/videos/video_3.mp4?v=3",
   mp3Url: "",
   posterUrl: "/assets/videos/video_3.jpg?v=3",
   previewUrl: "/assets/videos/preview_3.mp4?v=4",
