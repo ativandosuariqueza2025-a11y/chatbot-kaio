@@ -1,0 +1,8 @@
+{
+  "name": "Chatbot Kaio Anuncio",
+  "description": "Conversa interativa com Kaio Mendes sobre vendas no TikTok Shop sem estoque com ia",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
