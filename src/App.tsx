@@ -334,6 +334,7 @@ export default function App() {
   const resumeAfterMediaRef = useRef<(() => void) | null>(null);
   const waitingMediaBubbleIdRef = useRef<string | null>(null);
   const hasNextMessageAfterMediaRef = useRef(false);
+  const hasFiredLeadRef = useRef(false);
 
   const currentStep = STEPS[currentStepId];
 
@@ -432,34 +433,63 @@ export default function App() {
     deliverNext(false);
   };
 
-  // Pré-carrega em RAM os vídeos MP4 das etapas seguintes (vídeos em Cloudflare Stream HLS já usam streaming adaptativo)
+  // Pré-carrega em RAM apenas vídeos MP4 sem HLS (vídeos em Cloudflare Stream já usam streaming adaptativo)
   useEffect(() => {
     if (currentStepId === "1") {
       if (!VIDEO_INICIAL.hlsUrl) {
-        preloadVideoImmediate(VIDEO_INICIAL.mp4Url).then(() =>
-          queueNextVideoPreload(VIDEO_1.mp4Url)
-        );
+        preloadVideoImmediate(VIDEO_INICIAL.mp4Url).then(() => {
+          if (!VIDEO_1.hlsUrl) queueNextVideoPreload(VIDEO_1.mp4Url);
+        });
       }
     } else if (currentStepId === "2" || currentStepId === "3") {
-      if (VIDEO_1.hlsUrl) {
+      if (!VIDEO_1.hlsUrl) {
+        preloadVideoImmediate(VIDEO_1.mp4Url).then(() => {
+          if (!VIDEO_2.hlsUrl) queueNextVideoPreload(VIDEO_2.mp4Url);
+        });
+      } else if (!VIDEO_2.hlsUrl) {
         queueNextVideoPreload(VIDEO_2.mp4Url);
-      } else {
-        preloadVideoImmediate(VIDEO_1.mp4Url).then(() =>
-          queueNextVideoPreload(VIDEO_2.mp4Url)
-        );
       }
     } else if (currentStepId === "5") {
-      if (VIDEO_2.hlsUrl) {
+      if (!VIDEO_2.hlsUrl) {
+        preloadVideoImmediate(VIDEO_2.mp4Url).then(() => {
+          if (!VIDEO_3.hlsUrl) queueNextVideoPreload(VIDEO_3.mp4Url);
+        });
+      } else if (!VIDEO_3.hlsUrl) {
         queueNextVideoPreload(VIDEO_3.mp4Url);
-      } else {
-        preloadVideoImmediate(VIDEO_2.mp4Url).then(() =>
-          queueNextVideoPreload(VIDEO_3.mp4Url)
-        );
       }
     } else if (currentStepId === "6" && !VIDEO_3.hlsUrl) {
       void preloadVideoImmediate(VIDEO_3.mp4Url);
     }
   }, [currentStepId]);
+
+  // Dispara o evento Meta Pixel "Lead" uma única vez quando a conversa termina (etapas finais 9 ou 9b)
+  useEffect(() => {
+    if (!stepMessagesDone || !currentStep.isFinal || hasFiredLeadRef.current) {
+      return;
+    }
+
+    const storageKey = "fb_lead_fired_1678036323983732";
+    try {
+      if (sessionStorage.getItem(storageKey)) {
+        hasFiredLeadRef.current = true;
+        return;
+      }
+    } catch {
+      // Ignore storage access errors in private mode/iframes
+    }
+
+    hasFiredLeadRef.current = true;
+    try {
+      sessionStorage.setItem(storageKey, "1");
+    } catch {
+      // Ignore storage write errors
+    }
+
+    const fbq = (window as Window & { fbq?: (...args: unknown[]) => void }).fbq;
+    if (typeof fbq === "function") {
+      fbq("track", "Lead", { content_name: `funnel_complete_${currentStep.isFinal}` });
+    }
+  }, [stepMessagesDone, currentStep.isFinal]);
 
   // Start Step 1 on mount
   useEffect(() => {

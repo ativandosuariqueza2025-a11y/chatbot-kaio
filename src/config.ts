@@ -33,6 +33,7 @@ export const VIDEO_INICIAL: VideoAsset = {
 
 export const VIDEO_1: VideoAsset = {
   mp4Url: "/assets/videos/video_1.mp4?v=3",
+  hlsUrl: "https://videodelivery.net/648f7660863b79674483505d49e6666e/manifest/video.m3u8",
   mp3Url: "",
   posterUrl: "/assets/videos/video_1.jpg?v=3",
   previewUrl: "/assets/videos/preview_1.mp4?v=4",
@@ -40,6 +41,7 @@ export const VIDEO_1: VideoAsset = {
 
 export const VIDEO_2: VideoAsset = {
   mp4Url: "/assets/videos/video_2.mp4?v=3",
+  hlsUrl: "https://videodelivery.net/36c5f9c826b4702d963a6eb43b92b37c/manifest/video.m3u8",
   mp3Url: "",
   posterUrl: "/assets/videos/video_2.jpg?v=3",
   previewUrl: "/assets/videos/preview_2.mp4?v=4",
@@ -47,6 +49,7 @@ export const VIDEO_2: VideoAsset = {
 
 export const VIDEO_3: VideoAsset = {
   mp4Url: "/assets/videos/video_3.mp4?v=3",
+  hlsUrl: "https://videodelivery.net/b6d74f8565804df9a6934c2b8c84cb21/manifest/video.m3u8",
   mp3Url: "",
   posterUrl: "/assets/videos/video_3.jpg?v=3",
   previewUrl: "/assets/videos/preview_3.mp4?v=4",
