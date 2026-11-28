@@ -563,7 +563,7 @@ export default function App() {
   const getWhatsAppDirectUrl = () => {
     const digits = WHATSAPP_NUMERO.replace(/\D/g, "");
     const phone = digits.length >= 10 ? (digits.startsWith("55") ? digits : `55${digits}`) : digits;
-    const text = encodeURIComponent("Oi Kaio! Já tenho todos os requisitos e quero receber o curso gratuito.");
+    const text = encodeURIComponent("Oi Kaio! Já tenho todos os requisitos e quero entrar para o projeto.");
     return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
   };
 
